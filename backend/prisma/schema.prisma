@@ -1,0 +1,232 @@
+// This is your Prisma schema file
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  OWNER
+  MANAGER
+  CLERK
+  VIEWER
+}
+
+enum VehicleStatus {
+  AVAILABLE
+  RESERVED
+  RENTED
+  MAINTENANCE
+}
+
+enum ContractStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum DepositTransactionType {
+  HOLD
+  PARTIAL_REFUND
+  FULL_REFUND
+  DEDUCTION
+}
+
+enum FineStatus {
+  PENDING
+  PAID
+}
+
+enum FineType {
+  TRAFFIC
+  DAMAGE
+  OTHER
+}
+
+enum TransactionType {
+  RENTAL
+  DEPOSIT_IN
+  DEPOSIT_OUT
+  FINE
+  EXPENSE
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  fullName  String   @map("full_name")
+  role      UserRole @default(CLERK)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  contractsCreated       Contract[]            @relation("ContractCreatedBy")
+  contractsPrinted       Contract[]            @relation("ContractPrintedBy")
+  depositTransactions    DepositTransaction[]
+  auditLogs              AuditLog[]
+  transactionsProcessed  Transaction[]
+
+  @@map("users")
+}
+
+model Vehicle {
+  id                String        @id @default(uuid())
+  plate             String        @unique
+  make              String
+  model             String
+  year              Int
+  vin               String?       @unique
+  status            VehicleStatus @default(AVAILABLE)
+  defaultPricePerDay Decimal      @map("default_price_per_day") @db.Decimal(10, 2)
+  depositAmount     Decimal       @map("deposit_amount") @db.Decimal(10, 2)
+  mileage           Int           @default(0)
+  images            String[]      @default([])
+  notes             String?       @db.Text
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  contracts Contract[]
+
+  @@map("vehicles")
+}
+
+model Customer {
+  id              String    @id @default(uuid())
+  fullName        String    @map("full_name")
+  phones          String[]  @default([])
+  email           String?
+  address         String?   @db.Text
+  passportNumber  String?   @unique @map("passport_number")
+  passportExpiry  DateTime? @map("passport_expiry")
+  licenseNumber   String?   @map("license_number")
+  licenseExpiry   DateTime? @map("license_expiry")
+  licenseCountry  String?   @map("license_country")
+  notes           String?   @db.Text
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  contracts Contract[]
+  fines     Fine[]
+
+  @@map("customers")
+}
+
+model Contract {
+  id                String         @id @default(uuid())
+  contractNumber    String         @unique @map("contract_number")
+  customerId        String         @map("customer_id")
+  vehicleId         String         @map("vehicle_id")
+  startDatetime     DateTime       @map("start_datetime")
+  endDatetime       DateTime       @map("end_datetime")
+  pricePerDay       Decimal        @map("price_per_day") @db.Decimal(10, 2)
+  totalPrice        Decimal        @map("total_price") @db.Decimal(10, 2)
+  depositAmount     Decimal        @map("deposit_amount") @db.Decimal(10, 2)
+  status            ContractStatus @default(DRAFT)
+  createdById       String         @map("created_by_id")
+  signedOnPaper     Boolean        @default(false) @map("signed_on_paper")
+  printedById       String?        @map("printed_by_id")
+  printedAt         DateTime?      @map("printed_at")
+  pdfPath           String?        @map("pdf_path")
+  notes             String?        @db.Text
+  damagesOnReturn   String?        @map("damages_on_return") @db.Text
+  mileageOnReturn   Int?           @map("mileage_on_return")
+  returnedAt        DateTime?      @map("returned_at")
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  customer            Customer               @relation(fields: [customerId], references: [id])
+  vehicle             Vehicle                @relation(fields: [vehicleId], references: [id])
+  createdBy           User                   @relation("ContractCreatedBy", fields: [createdById], references: [id])
+  printedBy           User?                  @relation("ContractPrintedBy", fields: [printedById], references: [id])
+  depositTransactions DepositTransaction[]
+  fines               Fine[]
+  transactions        Transaction[]
+
+  @@map("contracts")
+}
+
+model DepositTransaction {
+  id          String                  @id @default(uuid())
+  contractId  String                  @map("contract_id")
+  amount      Decimal                 @db.Decimal(10, 2)
+  type        DepositTransactionType
+  notes       String?                 @db.Text
+  processedBy String                  @map("processed_by")
+  createdAt   DateTime                @default(now()) @map("created_at")
+
+  // Relations
+  contract Contract @relation(fields: [contractId], references: [id])
+  user     User     @relation(fields: [processedBy], references: [id])
+
+  @@map("deposit_transactions")
+}
+
+model Fine {
+  id         String     @id @default(uuid())
+  customerId String     @map("customer_id")
+  contractId String?    @map("contract_id")
+  amount     Decimal    @db.Decimal(10, 2)
+  type       FineType
+  status     FineStatus @default(PENDING)
+  notes      String?    @db.Text
+  createdAt  DateTime   @default(now()) @map("created_at")
+  updatedAt  DateTime   @updatedAt @map("updated_at")
+
+  // Relations
+  customer Customer  @relation(fields: [customerId], references: [id])
+  contract Contract? @relation(fields: [contractId], references: [id])
+
+  @@map("fines")
+}
+
+model Transaction {
+  id         String          @id @default(uuid())
+  date       DateTime        @default(now())
+  type       TransactionType
+  amount     Decimal         @db.Decimal(10, 2)
+  contractId String?         @map("contract_id")
+  notes      String?         @db.Text
+  processedBy String         @map("processed_by")
+  createdAt  DateTime        @default(now()) @map("created_at")
+
+  // Relations
+  contract Contract? @relation(fields: [contractId], references: [id])
+  user     User      @relation(fields: [processedBy], references: [id])
+
+  @@map("transactions")
+}
+
+model Setting {
+  id        String   @id @default(uuid())
+  key       String   @unique
+  value     String   @db.Text
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("settings")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String   @map("user_id")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String   @map("entity_id")
+  changes    String   @db.Text
+  ipAddress  String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("audit_logs")
+}
